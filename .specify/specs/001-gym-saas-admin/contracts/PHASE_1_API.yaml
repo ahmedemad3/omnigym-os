@@ -1,0 +1,772 @@
+openapi: 3.1.0
+info:
+  title: OmniGym OS API
+  description: Multi-tenant SaaS admin dashboard for gym operators.
+  version: 1.0.0
+  contact:
+    name: Backend Team
+servers:
+  - url: http://localhost:3000/api
+    description: Local Development Server
+  - url: https://api.omnigym.com/api
+    description: Production Server
+
+security:
+  - sessionCookie: []
+
+paths:
+  /auth/[...nextauth]:
+    post:
+      summary: Protocol endpoint for NextAuth.js (OIDC callback)
+      tags: [Auth]
+      responses:
+        '200':
+          description: Session established
+          headers:
+            Set-Cookie:
+              description: next-auth.session-token HTTP-only cookie
+
+  /tenant/switch:
+    post:
+      summary: Switch active gym context
+      tags: [Tenant]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gymId]
+              properties:
+                gymId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Context switched successfully
+          headers:
+            Set-Cookie:
+              description: active_gym_id HTTP-only cookie
+
+  /dashboard/stats:
+    get:
+      summary: Get KPI dashboard statistics
+      tags: [Dashboard]
+      parameters:
+        - in: query
+          name: aggregate
+          schema:
+            type: boolean
+            default: false
+          description: If true, aggregate across all gyms owner has access to (Owner only)
+      responses:
+        '200':
+          description: KPI Data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardStats'
+
+  /gyms:
+    get:
+      summary: List gyms accessible to the authenticated user
+      tags: [Gyms]
+      responses:
+        '200':
+          description: List of gyms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Gym'
+    post:
+      summary: Create a new gym
+      tags: [Gyms]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GymInput'
+      responses:
+        '201':
+          description: Gym created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gym'
+
+  /gyms/{id}:
+    parameters:
+      - $ref: '#/components/parameters/GymIdPath'
+    get:
+      summary: Get gym details
+      tags: [Gyms]
+      responses:
+        '200':
+          description: Gym details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gym'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      summary: Update gym details
+      tags: [Gyms]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GymUpdate'
+      responses:
+        '200':
+          description: Gym updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gym'
+    delete:
+      summary: Soft-delete a gym
+      tags: [Gyms]
+      responses:
+        '204':
+          description: Gym deleted (soft)
+        '400':
+          description: Cannot delete gym with active members
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /members:
+    get:
+      summary: List members for active gym
+      tags: [Members]
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/MemberStatus'
+      responses:
+        '200':
+          description: Paginated member list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMembers'
+    post:
+      summary: Register a new member
+      tags: [Members]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+      responses:
+        '201':
+          description: Member created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '409':
+          description: Email already exists in this gym
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /members/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MemberIdPath'
+    get:
+      summary: Get member profile
+      tags: [Members]
+      responses:
+        '200':
+          description: Member profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      summary: Update member details
+      tags: [Members]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberUpdate'
+      responses:
+        '200':
+          description: Member updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+
+  /members/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/MemberIdPath'
+    patch:
+      summary: Update member status (State Machine)
+      tags: [Members]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: '#/components/schemas/MemberStatus'
+      responses:
+        '200':
+          description: Status updated
+        '400':
+          description: Invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /attendance:
+    get:
+      summary: List attendance records
+      tags: [Attendance]
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - in: query
+          name: date_from
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: date_to
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Paginated attendance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttendance'
+
+  /attendance/checkin:
+    post:
+      summary: Record member check-in
+      tags: [Attendance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberId]
+              properties:
+                memberId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Check-in recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceRecord'
+        '400':
+          description: Member not active or already checked in recently
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /billing:
+    get:
+      summary: Billing overview metrics and latest invoices
+      tags: [Billing]
+      responses:
+        '200':
+          description: Billing overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingOverview'
+
+  /billing/plans:
+    get:
+      summary: List subscription plans for the gym
+      tags: [Billing]
+      responses:
+        '200':
+          description: List of plans
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubscriptionPlan'
+    post:
+      summary: Create a new subscription plan
+      tags: [Billing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanInput'
+      responses:
+        '201':
+          description: Plan created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPlan'
+
+  /billing/plans/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      summary: Update a subscription plan
+      tags: [Billing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanUpdate'
+      responses:
+        '200':
+          description: Plan updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPlan'
+
+  /users:
+    get:
+      summary: List team users for the active gym
+      tags: [Users]
+      responses:
+        '200':
+          description: List of users with their roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserGym'
+
+  /users/invite:
+    post:
+      summary: Invite a user to the gym (creates user if new, assigns role)
+      tags: [Users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                name:
+                  type: string
+                role:
+                  $ref: '#/components/schemas/UserRole'
+      responses:
+        '201':
+          description: User invited/assigned
+
+  /users/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      summary: Update user role in the gym
+      tags: [Users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/UserRole'
+      responses:
+        '200':
+          description: Role updated
+    delete:
+      summary: Remove user from the gym
+      tags: [Users]
+      responses:
+        '204':
+          description: User removed
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: next-auth.session-token
+
+  parameters:
+    GymIdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MemberIdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PageQuery:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitQuery:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    SearchQuery:
+      name: search
+      in: query
+      schema:
+        type: string
+      description: Search term (e.g., name, email)
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    GymStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+    MemberStatus:
+      type: string
+      enum: [ACTIVE, FROZEN, EXPIRED, CANCELLED]
+    UserRole:
+      type: string
+      enum: [OWNER, MANAGER, STAFF]
+    InvoiceStatus:
+      type: string
+      enum: [PENDING, PAID, OVERDUE, CANCELLED]
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: ERR_VALIDATION_REQUIRED_FIELD
+            message:
+              type: string
+            status:
+              type: integer
+            details:
+              type: object
+
+    PagingInfo:
+      type: object
+      properties:
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+        pages:
+          type: integer
+
+    DashboardStats:
+      type: object
+      properties:
+        activeMembers:
+          type: integer
+        monthlyRevenue:
+          type: number
+        attendanceToday:
+          type: integer
+        retentionRate:
+          type: number
+
+    Gym:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/GymStatus'
+
+    GymInput:
+      type: object
+      required: [name, address, city]
+      properties:
+        name:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        currency:
+          type: string
+
+    GymUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        status:
+          $ref: '#/components/schemas/GymStatus'
+
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        status:
+          $ref: '#/components/schemas/MemberStatus'
+
+    MemberProfile:
+      allOf:
+        - $ref: '#/components/schemas/Member'
+        - type: object
+          properties:
+            activePlan:
+              type: string
+            membershipEnds:
+              type: string
+              format: date
+            recentAttendance:
+              type: array
+              items:
+                $ref: '#/components/schemas/AttendanceRecord'
+
+    MemberInput:
+      type: object
+      required: [firstName, lastName, email, planId]
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        planId:
+          type: string
+          format: uuid
+
+    MemberUpdate:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phone:
+          type: string
+        emergencyContact:
+          type: string
+
+    PaginatedMembers:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        meta:
+          $ref: '#/components/schemas/PagingInfo'
+
+    AttendanceRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberName:
+          type: string
+        checkInAt:
+          type: string
+          format: date-time
+
+    PaginatedAttendance:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceRecord'
+        meta:
+          $ref: '#/components/schemas/PagingInfo'
+
+    SubscriptionPlan:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        price:
+          type: number
+        currency:
+          type: string
+        durationDays:
+          type: integer
+        isActive:
+          type: boolean
+
+    PlanInput:
+      type: object
+      required: [name, price, durationDays]
+      properties:
+        name:
+          type: string
+        price:
+          type: number
+        durationDays:
+          type: integer
+        description:
+          type: string
+
+    PlanUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        price:
+          type: number
+        isActive:
+          type: boolean
+
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberName:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        dueDate:
+          type: string
+          format: date
+
+    BillingOverview:
+      type: object
+      properties:
+        totalPending:
+          type: number
+        totalOverdue:
+          type: number
+        recentInvoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
+
+    UserGym:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
